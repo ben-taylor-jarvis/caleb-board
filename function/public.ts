@@ -1,9 +1,10 @@
-export const PUBLIC_CARD_KEYS = ["card_alias", "stage_code", "state_code", "reason_code", "entered_at", "owner_code", "is_client", "pr_number"] as const;
+export const PUBLIC_CARD_KEYS = ["card_alias", "stage_code", "state_code", "reason_code", "entered_at", "owner_code", "is_client", "pr_number", "stages"] as const;
 
 export function filterPublic(obj: any): any {
   if (!obj || typeof obj !== "object") return obj;
   const result = { ...obj };
-  if (Array.isArray(obj.rows)) result.rows = obj.rows.map((row: any) => Object.fromEntries(PUBLIC_CARD_KEYS.filter(k => k in row && (k !== "pr_number" || row.is_client === false)).map(k => [k, row[k]])));
+  if (Array.isArray(obj.rows)) result.rows = obj.rows.map((row: any) => Object.fromEntries(PUBLIC_CARD_KEYS.filter(k => k in row && (k !== "pr_number" || row.is_client === false)).map(k => [k, k === "stages" && Array.isArray(row[k]) ? row[k].filter((s: any) => s && typeof s === "object" && ["asked","built","tests","checks","quentin","ready","merged","live"].includes(s.code) && ["passed","running","stopped","pending","na"].includes(s.status) && typeof s.word === "string") : row[k]])));
+  delete result.disposition_counts;
   return result;
 }
 

@@ -43,15 +43,15 @@ test('public card rows have only the fixed allow-list and client rows omit PR nu
   const safe = filterPublic({ rows: [{ card_alias: 'abc', is_client: true, pr_number: 42, secret: 'x' }, { card_alias: 'def', is_client: false, pr_number: 7, extra: true }] });
   assert.deepEqual(Object.keys(safe.rows[0]).sort(), ['card_alias', 'is_client']);
   assert.deepEqual(Object.keys(safe.rows[1]).sort(), ['card_alias', 'is_client', 'pr_number']);
-  assert.deepEqual(PUBLIC_CARD_KEYS.slice().sort(), ['card_alias','stage_code','state_code','reason_code','entered_at','owner_code','is_client','pr_number'].sort());
+  assert.deepEqual(PUBLIC_CARD_KEYS.slice().sort(), ['card_alias','stage_code','state_code','reason_code','entered_at','owner_code','is_client','pr_number','stages'].sort());
 });
 
 test('public SQL reads real source and applies grants and row allow-list', () => {
-  const sql = readFileSync(new URL('../sql/2026-12-19_caleb_board_public.sql', import.meta.url), 'utf8');
+  const sql = readFileSync(new URL('../sql/2026-12-20_caleb_board_stages.sql', import.meta.url), 'utf8');
   const rowBuilder = sql.match(/jsonb_build_object\(([\s\S]*?)\)\s*\) AS row/);
   assert.ok(rowBuilder, 'public SQL row builder exists');
   const outputKeys = [...rowBuilder[1].matchAll(/^\s*'([^']+)'\s*,/gm)].map((match) => match[1]);
-  assert.deepEqual(outputKeys, ['card_alias', 'stage_code', 'state_code', 'reason_code', 'entered_at', 'owner_code', 'is_client', 'pr_number']);
+  assert.deepEqual(outputKeys, ['card_alias', 'stage_code', 'state_code', 'reason_code', 'entered_at', 'owner_code', 'is_client', 'pr_number', 'stages']);
   assert.match(sql, /s\.live_sha\s*=\s*s\.merged_sha/);
   assert.doesNotMatch(sql, /\b([a-z_]\w*)\.live_sha\s*=\s*\1\.live_sha\b/i);
   assert.match(sql, /'not_traced'/);
@@ -65,6 +65,9 @@ test('public SQL reads real source and applies grants and row allow-list', () =>
   for (const fn of ['caleb_board_data', 'caleb_board_runs', 'caleb_board_blockers']) assert.match(sql, new RegExp(`REVOKE EXECUTE ON FUNCTION public\\.${fn}\\(text\\) FROM PUBLIC, anon, authenticated`));
   for (const key of PUBLIC_CARD_KEYS) assert.match(sql, new RegExp(`'${key}'`));
   assert.doesNotMatch(sql, /jsonb_build_object\([^)]*'pr_url'/s);
+  assert.doesNotMatch(sql, /disposition_counts|pipeline_preclaim_disposition/);
+  assert.match(sql, /'Tests not detected'/);
+  assert.match(sql, /'Already delivered'/);
   assert.doesNotMatch(sql, /'card_name'|'repo'|'name'\s*,/);
   assert.match(sql, /CASE WHEN NOT s\.is_client THEN s\.pr_number END/);
 });
