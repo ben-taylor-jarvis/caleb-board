@@ -7,7 +7,7 @@ function setup(html) {
   const match = html.match(/function render\(d\)\{[\s\S]*?\n(?=let firstDone)/);
   assert.ok(match, 'render function found');
   const all=[];
-  class Element { constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.className='';this.style={};this.classList={add(){}};this._text='';all.push(this)} set textContent(v){this._text=String(v)} get textContent(){return this._text} append(...nodes){this.children.push(...nodes)} replaceChildren(...nodes){this.children=nodes} }
+  class Element { constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.className='';this.style={};this.classList={add:name=>{this.className=[this.className,name].filter(Boolean).join(' ')}};this._text='';all.push(this)} set textContent(v){this._text=String(v)} get textContent(){return this._text} append(...nodes){this.children.push(...nodes)} replaceChildren(...nodes){this.children=nodes} }
   const ids=new Map(['updated','groups','stats','breaking'].map(id=>[id,new Element('div')]));
   const context={document:{createElement:t=>new Element(t),getElementById:id=>ids.get(id),querySelector:()=>null},et:{format:()=> 'Dec 19, 2026, 10:00 AM'},short:()=> 'Dec 19, 9:00 AM'};
   return {render:vm.runInNewContext(`${match[0]};render`,context),ids,all};
@@ -36,22 +36,20 @@ test('renders sequence and name, with the alias absent from the title', async ()
   assert.equal(rowsOf(ids.get('groups'))[0].children[0].children[0].textContent,'#42 Fix login <example>');
 });
 
-test('puts stopped yesterday in Needs attention and finished yesterday in a collapsed day group', async () => {
+test('renders every build in one newest first list with an all rows score', async () => {
   const {render,ids}=setup(await htmlPromise);
-  const yesterday='2026-12-20T17:00:00-05:00';
   render({rows:[
-    {card_alias:'stopped-yesterday',entered_at:yesterday,stages:stages().map((s,i)=>i===2?{...s,status:'stopped',word:'Tests failed'}:i>2?{...s,status:'pending'}:s)},
-    {card_alias:'finished-yesterday',entered_at:yesterday,stages:stages()}
+    {seq:2,card_alias:'stopped',entered_at:'2026-12-21T17:00:00-05:00',stages:stages().map((s,i)=>i===2?{...s,status:'stopped',word:'Tests failed'}:i>2?{...s,status:'pending'}:s)},
+    {seq:4,card_alias:'finished',entered_at:'2026-12-20T17:00:00-05:00',stages:stages()},
+    {seq:3,card_alias:'newer-date',entered_at:'2026-12-22T17:00:00-05:00',stages:stages()}
   ]});
   const groups=ids.get('groups');
-  const attention=groups.children.find(node=>node.className==='needs-attention');
-  const oldDay=groups.children.find(node=>node.tagName==='details');
-  assert.match(attention.children[0].textContent,/Needs attention \(1\)/);
-  assert.equal(rowsOf(attention)[0].dataset.id,'stopped-yesterday');
-  assert.ok(oldDay);
-  assert.equal(oldDay.open,undefined);
-  assert.match(oldDay.children[0].textContent,/Earlier: Sun, Dec 20/);
-  assert.equal(rowsOf(oldDay)[0].dataset.id,'finished-yesterday');
+  assert.equal(groups.children.length,4);
+  assert.equal(groups.children[0].textContent,'2 of 3 builds fully green · 1 not finished');
+  assert.deepEqual(rowsOf(groups).map(row=>row.dataset.id),['4','3','2']);
+  assert.ok(rowsOf(groups)[0].className.split(/\s+/).includes('done'));
+  assert.ok(!rowsOf(groups)[2].className.split(/\s+/).includes('done'));
+  assert.doesNotMatch((await htmlPromise),/needs-attention|oldday/);
 });
 
 test('both HTML copies match except edge response nonce attributes', async () => {
