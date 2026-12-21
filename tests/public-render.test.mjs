@@ -25,7 +25,7 @@ const stages=(state='passed',word='Done')=>['asked','built','tests','checks','qu
 const htmlPromise=readFile(new URL('../index.html',import.meta.url),'utf8');
 
 test('renders eight ordered stage chips from the fixture',async()=>{const {render,ids}=setup(await htmlPromise);render({rows:[{card_alias:'abcdef123',entered_at:'x',stages:stages()}]});const row=rowsOf(ids.get('groups'))[0];assert.equal(row.children[1].children.length,8);assert.match(row.children[1].children[0].textContent,/Asked\nPassed/);assert.match(row.children[1].children[3].textContent,/GitHub checks\nPassed/);assert.match(row.children[2].textContent,/Finished: all stages passed/)});
-test('renders stopped and running summaries',async()=>{const {render,ids}=setup(await htmlPromise);render({rows:[{card_alias:'stop',stages:stages().map((s,i)=>i===2?{...s,status:'stopped',word:'Tests not detected'}:i>2?{...s,status:'pending'}:s)},{card_alias:'run',stages:stages().map((s,i)=>i===1?{...s,status:'running'}:i>1?{...s,status:'pending'}:s)}]});const rows=rowsOf(ids.get('groups'));assert.match(rows[0].children[2].textContent,/Stopped at My tests: Tests not detected/);assert.match(rows[1].children[2].textContent,/Running now: Built/)});
+test('renders stopped and running summaries',async()=>{const {render,ids}=setup(await htmlPromise);render({rows:[{card_alias:'stop',stages:stages().map((s,i)=>i===2?{...s,status:'stopped',word:'Tests not detected'}:i>2?{...s,status:'pending'}:s)},{card_alias:'run',stages:stages().map((s,i)=>i===1?{...s,status:'running'}:i>1?{...s,status:'pending'}:s)}]});const rows=rowsOf(ids.get('groups'));assert.match(rows[0].children[2].textContent,/Now: Tests not detected/);assert.match(rows[1].children[2].textContent,/Now: Done/)});
 test('renders already delivered as required stages',async()=>{const {render,ids}=setup(await htmlPromise);render({rows:[{card_alias:'done',stages:['asked','built','tests','checks','quentin','ready','merged','live'].map((code,i)=>({code,status:i?'na':'passed',word:i?'Already delivered':'Asked'}))}]});assert.equal(rowsOf(ids.get('groups'))[0].children[1].children[7].textContent,'Live\nNot required')});
 test('ignores unknown status and preserves safe text-only rendering',async()=>{const html=await htmlPromise,{render,ids}=setup(html);render({rows:[{card_alias:'abc',stages:[{code:'tests',status:'alien',word:'x'}]}]});assert.equal(rowsOf(ids.get('groups'))[0].children[1].children[2].textContent,'My tests\n–');assert.doesNotMatch(html,/\.innerHTML\b/);assert.doesNotMatch(html,/Disposition/i)});
 test('falls back to old stage and state when stages are absent',async()=>{const {render,ids}=setup(await htmlPromise);render({rows:[{card_alias:'old',stage_code:'built',state_code:'branch_ready'}]});assert.match(rowsOf(ids.get('groups'))[0].children[1].textContent,/built · branch ready/)});
@@ -72,4 +72,43 @@ test('waiting and backlog counters include paused and unstamped cards appropriat
   roll({counts:{},rows:[]});
   assert.equal(ids['gobuild-n'].textContent, '0');
   assert.equal(ids['backlog-n'].textContent, '0');
+});
+
+
+test('strict chain summaries show the first pending reason and preserve delivered stages', async () => {
+  const {render,ids}=setup(await htmlPromise);
+  const chain = (running, reason) => ['asked','built','tests','checks','quentin','ready','merged','live'].map((code,i) => {
+    const status = i < running ? 'passed' : i === running ? 'running' : 'pending';
+    return {code,status,word:i===running?reason:status==='passed'?'Done':'—'};
+  });
+  render({rows:[
+    {card_alias:'checks',stages:chain(3,'Waiting on GitHub')},
+    {card_alias:'live',stages:chain(7,'Waiting to go live')},
+    {card_alias:'quentin-stop',stages:['asked','built','tests','checks','quentin','ready','merged','live'].map((code,i)=>i<4?{code,status:'passed',word:'Done'}:i===4?{code,status:'stopped',word:'Quentin rejected'}:{code,status:'pending',word:'—'})},
+    {card_alias:'delivered',stages:['asked','built','tests','checks','quentin','ready','merged','live'].map((code,i)=>({code,status:i?'na':'passed',word:i?'Already delivered':'Asked'}))}
+  ]});
+  const rows=rowsOf(ids.get('groups'));
+  assert.equal(rows[0].children[1].children[3].textContent,'GitHub checks\nWaiting on GitHub');
+  assert.equal(rows[0].children[1].children[4].textContent,'Quentin\n–');
+  assert.equal(rows[0].children[2].textContent,'Now: Waiting on GitHub');
+  assert.equal(rows[1].children[1].children[7].textContent,'Live\nWaiting to go live');
+  assert.equal(rows[1].children[2].textContent,'Now: Waiting to go live');
+  assert.equal(rows[2].children[1].children[5].textContent,'Ready\n–');
+  assert.equal(rows[2].children[2].textContent,'Now: Quentin rejected');
+  assert.equal(rows[3].children[2].textContent,'Now: Already delivered: nothing was left to build');
+});
+
+
+test('strict chain SQL serializes one waiting stage and keeps stopped tails pending', async () => {
+  const sql = await readFile(new URL('../sql/2026-12-21_caleb_board_strict_chain.sql', import.meta.url), 'utf8');
+  assert.match(sql, /min\(v\.ord\) FILTER \(WHERE v\.raw_status NOT IN \('passed','na'\)\)/);
+  assert.match(sql, /WHEN q\.ord > coalesce\(q\.first_wait, 99\) THEN 'pending'/);
+  assert.match(sql, /WHEN q\.ord = q\.first_wait THEN 'running'/);
+  assert.match(sql, /s\.checks->>'checks_state'='pass'/);
+  assert.match(sql, /s\.facts_mergeable='false' OR s\.run_mergeable='false'/);
+  assert.match(sql, /'Waiting for you to tap Ready'/);
+  assert.match(sql, /'Waiting to merge'/);
+  assert.match(sql, /'Waiting to go live'/);
+  assert.match(sql, /REVOKE ALL ON FUNCTION public\.caleb_board_public\(text\) FROM PUBLIC, anon, authenticated/);
+  assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.caleb_board_public\(text\) TO service_role/);
 });
