@@ -1,9 +1,42 @@
-export const PUBLIC_CARD_KEYS = ["card_alias", "stage_code", "state_code", "reason_code", "entered_at", "owner_code", "is_client", "pr_number", "stages"] as const;
+export const PUBLIC_CARD_KEYS = ["card_alias", "seq", "name", "stage_code", "state_code", "reason_code", "entered_at", "owner_code", "is_client", "pr_number", "stages"] as const;
+
+export function cleanName(value: unknown, fallback: string): string {
+  const name = String(value ?? "")
+    .replace(/^(?:\s*(?:B\d+:|\[Caleb\])\s*)+/i, "")
+    .replace(/(?:https?:\/\/|www\.)\S+/gi, "")
+    .replace(/\b(?:token|password|secret|api[_ -]?key)\s*[:=]\s*\S+/gi, "")
+    .replace(/\b(?:[a-f0-9]{6,64}|[A-Za-z0-9_-]{24,})\b/gi, "")
+    .replace(/\s+/g, " ").trim();
+  return name.slice(0, 70).trim() || fallback;
+}
 
 export function filterPublic(obj: any): any {
   if (!obj || typeof obj !== "object") return obj;
   const result = { ...obj };
   if (Array.isArray(obj.rows)) result.rows = obj.rows.map((row: any) => Object.fromEntries(PUBLIC_CARD_KEYS.filter(k => k in row && (k !== "pr_number" || row.is_client === false)).map(k => [k, k === "stages" && Array.isArray(row[k]) ? row[k].filter((s: any) => s && typeof s === "object" && ["asked","built","tests","checks","quentin","ready","merged","live"].includes(s.code) && ["passed","running","stopped","pending","na"].includes(s.status) && typeof s.word === "string") : row[k]])));
+  if (Array.isArray(result.rows)) {
+    for (const row of result.rows) if ("name" in row || "seq" in row) {
+      row.name = cleanName(row.name, row.seq ? `Card ${row.seq}` : "Untitled card");
+    }
+  }
+  if (obj.blockers) {
+    const { counts, paused, rows } = obj.blockers;
+    result.blockers = {
+      counts,
+      paused: paused ? { state: paused.state === "stopped" ? "stopped" : "running" } : null,
+      rows: (Array.isArray(rows) ? rows : []).map((row: any) => ({
+        name: cleanName(row.name, "Untitled card"),
+        board: row.board,
+        reason_key: row.reason_key,
+        reason: ({
+          paused: "Stamped GO Build, but Caleb is paused",
+          last_failed: "Stamped GO Build; last build stopped",
+          risk: "Flagged risky",
+          other: "Other blocker",
+        } as Record<string, string>)[row.reason_key] || row.reason,
+      })),
+    };
+  }
   delete result.disposition_counts;
   return result;
 }

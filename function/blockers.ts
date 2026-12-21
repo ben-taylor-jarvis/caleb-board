@@ -28,10 +28,11 @@ export function classify(reason: unknown, run: any = null, stamped = false, paus
   const answered = !!(run?.question?.answered || run?.override === "answered");
   if (run?.state === "waiting_ben" && !answered) return { reason_key: "waiting_on_ben", reason: "Waiting on Ben: Caleb asked a question and has no answer yet" };
   if (/^already_(done|delivered)/.test(String(run?.stop_reason || run?.stop || "")) || run?.pr_state === "merged") return { reason_key: "already_delivered", reason: "Already delivered: this work is already on the main code" };
-  if ((stamped && !run) || run?.state === "building" || run?.state === "branch_ready") {
+  if (stamped && !run) {
     if (paused?.state === "stopped") return { reason_key: "paused", reason: `Stamped GO Build, but Caleb is paused: ${paused.pause_reason || paused.pause_kind || "paused"}` };
     return { reason_key: "queued", reason: "Stamped GO Build, waiting its turn" };
   }
+  if (run && ["claimed", "running", "building", "branch_ready"].includes(run.state)) return { reason_key: "started", reason: "Caleb has already started this card" };
   if (stamped && run) return { reason_key: "last_failed", reason: `Stamped GO Build; last build stopped (${String(run.stop_reason || run.stop || run.state || "no reason recorded").slice(0, 60)})` };
   const tokens = splitTokens(reason);
   if (/^\s*skipped\b/i.test(String(reason || ""))) {
