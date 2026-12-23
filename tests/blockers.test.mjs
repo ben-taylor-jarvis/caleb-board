@@ -118,7 +118,7 @@ test('edge data request adds blockers before filtering and counts only unstarted
       stamped:[{card_id:'a'}, {card_id:'c',card_name:'Fix export'}, {card_id:'c',card_name:'Fix export'}],
       paused:{state:'stopped',pause_reason:'private'},
     });
-    if (path.endsWith('/pipeline_runs')) return Response.json([{card_id:'c',state:'running'}]);
+    if (path.endsWith('/pipeline_runs')) return Response.json([{card_id:'c',state:'running'}].filter(r=>decodeURIComponent(url).includes(r.card_id+'')&&/card_id=in\.\([^)]*\bc\b/.test(decodeURIComponent(url))));
     throw Error('Unexpected request');
   });
   globalThis.Deno = {
