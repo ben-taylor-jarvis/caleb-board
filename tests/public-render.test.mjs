@@ -41,17 +41,18 @@ test('renders sequence and name, with the alias absent from the title', async ()
   assert.equal(rowsOf(ids.get('groups'))[0].children[0].children[0].textContent,'#42 Fix login <example>');
 });
 
-test('lists unfinished builds first, all-green builds last, newest first in each', async () => {
+test('lists not-started, other unfinished, then all-green builds, newest first in each', async () => {
   const {render,ids}=setup(await htmlPromise);
   render({rows:[
+    {seq:1,card_alias:'not-started',entered_at:'2026-12-19T17:00:00-05:00',stages:stages().map(s=>({...s,status:'pending'}))},
     {seq:2,card_alias:'stopped',entered_at:'2026-12-21T17:00:00-05:00',stages:stages().map((s,i)=>i===2?{...s,status:'stopped',word:'Tests failed'}:i>2?{...s,status:'pending'}:s)},
     {seq:4,card_alias:'finished',entered_at:'2026-12-20T17:00:00-05:00',stages:stages()},
     {seq:3,card_alias:'newer-date',entered_at:'2026-12-22T17:00:00-05:00',stages:stages()}
   ]});
   const groups=ids.get('groups');
-  assert.equal(groups.children.length,4);
-  assert.equal(groups.children[0].textContent,'2 of 3 builds fully green · 1 not finished');
-  assert.deepEqual(rowsOf(groups).map(row=>row.dataset.id),['2','4','3']);
+  assert.equal(groups.children.length,5);
+  assert.equal(groups.children[0].textContent,'2 of 4 builds fully green · 2 not finished');
+  assert.deepEqual(rowsOf(groups).map(row=>row.dataset.id),['1','2','4','3']);
   assert.ok(!rowsOf(groups)[0].className.split(/\s+/).includes('done'));
   assert.ok(rowsOf(groups)[2].className.split(/\s+/).includes('done'));
   assert.doesNotMatch((await htmlPromise),/needs-attention|oldday/);
