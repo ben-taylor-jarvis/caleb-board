@@ -30,7 +30,7 @@ test('classifies live SQL acceptance', () => {
 });
 
 test('waiting on Ben outranks delivered status unless answered', () => {
-  assert.equal(classify('', { state: 'waiting_ben', stop_reason: 'already_done' }).reason_key, 'waiting_on_ben');
+  assert.equal(classify('', { state: 'waiting_ben', stop_reason: 'already_done', question: {text:'Which repo?'} }).reason_key, 'waiting_on_ben');
   assert.equal(classify('', { state: 'waiting_ben', question: { answered: true }, stop_reason: 'already_done' }).reason_key, 'already_delivered');
 });
 
@@ -112,7 +112,9 @@ test('edge data request adds blockers before filtering and counts only unstarted
   let handler;
   t.mock.method(globalThis, 'fetch', async (url) => {
     const path = new URL(url).pathname;
-    if (path.endsWith('/caleb_board_public')) return Response.json({rows:[{seq:8,name:'Fix search',card_alias:'alias'}]});
+    if (path.endsWith('/caleb_board_public')) return Response.json({rows:[{seq:8,name:'Fix search',card_alias:'alias',state_code:'waiting_ben',question_build_id:'123456789012'}]});
+    if (path.endsWith('/v_desk_trello_read_creds')) return Response.json([{key:'trello_api_key',value:'test-key'},{key:'trello_api_token',value:'test-token'}]);
+    if (path.startsWith('/1/lists/')) return Response.json([{desc:'Which repository?\nBuild card: 123456789012',name:'Question',shortUrl:'private',labels:[]}]);
     if (path.endsWith('/caleb_board_blockers')) return Response.json({
       cards:[{card_id:'a',card_name:'B12: Fix login',reason:'would-label'}, {card_id:'b',card_name:'Fix billing'}],
       stamped:[{card_id:'a'}, {card_id:'c',card_name:'Fix export'}, {card_id:'c',card_name:'Fix export'}],
@@ -130,12 +132,26 @@ test('edge data request adds blockers before filtering and counts only unstarted
     const response = await handler(new Request('https://example.test/caleb-board?data=1', {headers:{'x-board-token':'test-token'}}));
     assert.equal(response.status, 200);
     const data = await response.json();
-    assert.equal(data.blockers.rows.length, 2);
-    assert.deepEqual(data.blockers.counts, {paused:1,not_stamped:1});
+    assert.equal(data.blockers.rows.length, 1);
+    assert.deepEqual(data.blockers.counts, {paused:1});
+    assert.deepEqual(data.rows[0].question,{text:'Which repository?'});
+    assert.ok(!('question_build_id' in data.rows[0]));
     assert.equal(data.blockers.rows.find(r=>r.reason_key==='paused').name, 'Fix login');
     assert.ok(data.blockers.rows.every(r=>!('card_id' in r)));
     assert.deepEqual(data.blockers.paused, {state:'stopped'});
   } finally {
     delete globalThis.Deno;
   }
+});
+
+test('waiting requires question text and card mismatch takes precedence', () => {
+  assert.equal(classify('', {state:'waiting_ben'}).reason_key, 'last_failed');
+  assert.equal(classify('', {state:'waiting_ben', question:{text:'  '}}).reason_key, 'last_failed');
+  assert.equal(classify('', {state:'waiting_ben', stop_reason:'card_mismatch: wrong repo', question:{text:'Which repo?'}}).reason_key, 'last_failed');
+  assert.equal(classify('', {state:'waiting_ben', fault:'already_delivered'}).reason_key, 'already_delivered');
+});
+
+test('public row metadata exposes only question text and numeric delivered references', () => {
+  const {rows:[row]} = filterPublic({rows:[{state_code:'waiting_ben',question_build_id:'private',stop_reason:'private',question:{text:'Which repo?',url:'private'},delivered_prs:['543','543','547','bad']}]});
+  assert.deepEqual(row,{state_code:'waiting_ben',question:{text:'Which repo?'},delivered_prs:['543','547']});
 });
