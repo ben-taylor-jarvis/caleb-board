@@ -162,11 +162,43 @@ test('waiting rows distinguish mismatch, real question and missing question',asy
   assert.equal(m.children[1].children[5].textContent,'Ready\nNot ready');
   assert.equal(m.children[1].children[5].className,'stage-chip x');
   assert.equal(m.children[2].textContent,'Now: Stopped: the job points at the wrong place. Being fixed, nothing needed from you');
-  assert.equal(q.children[2].textContent,'Now: Waiting on your answer: '+question.slice(0,160));
+  assert.equal(q.children[2].textContent,'Now: Waiting on your answer: '+question.slice(0,160)+'…');
   assert.equal(q.children[1].children[5].className,'stage-chip r');
   assert.match(allText(n),/Stopped, question not written yet/);
   assert.equal(n.children[1].children[5].className,'stage-chip x');
   assert.equal(n.children[2].textContent,'Now: Stopped and needs a clear question. Being fixed');
+});
+test('live waiting rows retain passed stages and count as fully green',async()=>{
+  const {render,ids}=setup(await htmlPromise);
+  render({rows:[{card_alias:'live',state_code:'waiting_ben',stage_code:'live',stages:stages('passed','Done by hand')}]});
+  const groups=ids.get('groups'),row=rowsOf(groups)[0];
+  assert.equal(groups.children[0].textContent,'1 of 1 builds fully green');
+  assert.equal(row.children[1].children.length,8);
+  for(const chip of row.children[1].children){
+    assert.equal(chip.className,'stage-chip g');
+    assert.match(chip.textContent,/Done by hand$/);
+  }
+  assert.equal(row.children[2].textContent,'Now: Finished: all stages passed');
+  assert.doesNotMatch(allText(row),/Holding the line/);
+});
+test('done by hand waiting rows retain server stage words',async()=>{
+  const {render,ids}=setup(await htmlPromise);
+  const chain=stages('passed','Done by hand').map((s,i)=>i>=2&&i<=5?{...s,status:'na'}:s);
+  render({rows:[{card_alias:'manual',state_code:'waiting_ben',reason_code:'done_by_hand',stages:chain}]});
+  const row=rowsOf(ids.get('groups'))[0];
+  assert.equal(row.children[1].children.length,8);
+  for(const [i,chip] of row.children[1].children.entries()){
+    assert.equal(chip.className,chain[i].status==='passed'?'stage-chip g':'stage-chip x');
+    assert.match(chip.textContent,/Done by hand$/);
+  }
+  assert.equal(row.children[2].textContent,'Now: Finished: all stages passed');
+  assert.doesNotMatch(allText(row),/Stopped, question not written yet|Not ready|Holding the line/);
+});
+test('waiting question shows only the requested action without markdown',async()=>{
+  const {render,ids}=setup(await htmlPromise);
+  const chain=stages().map((s,i)=>i<4?s:i===4?{...s,status:'stopped',word:'Waiting for you'}:{...s,status:'pending'});
+  render({rows:[{card_alias:'question',state_code:'waiting_ben',question:{text:'**WHY BEN:** only you can get this.\n**NEED FROM BEN:** Need access to X'},stages:chain}]});
+  assert.equal(rowsOf(ids.get('groups'))[0].children[2].textContent,'Now: Waiting on your answer: Need access to X');
 });
 test('holding the line marks only the oldest picked up unfinished build',async()=>{
   const {render,ids}=setup(await htmlPromise);
@@ -174,6 +206,9 @@ test('holding the line marks only the oldest picked up unfinished build',async()
     {card_alias:'queued',entered_at:'2026-12-01',stages:stages('pending')},
     {card_alias:'green',entered_at:'2026-12-02',stages:stages()},
     {card_alias:'delivered',entered_at:'2026-12-03',state_code:'already_delivered'},
+    {card_alias:'merged-code',entered_at:'2026-12-02',stage_code:'merged',stages:stages('pending').map((s,i)=>i===0?{...s,status:'passed'}:s)},
+    {card_alias:'live-code',entered_at:'2026-12-02',stage_code:'live',stages:stages('pending').map((s,i)=>i===0?{...s,status:'passed'}:s)},
+    {card_alias:'merged-stage',entered_at:'2026-12-02',state_code:'waiting_ben',stages:stages().map(s=>s.code==='live'?{...s,status:'pending'}:s)},
     {card_alias:'new',entered_at:'2026-12-05',stages:stages('running')},
     {card_alias:'old',entered_at:'2026-12-04',stages:stages('stopped')}
   ]});
