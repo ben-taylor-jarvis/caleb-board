@@ -7,7 +7,7 @@ function setup(html) {
   const match = html.match(/function render\(d\)\{[\s\S]*?\n(?=let firstDone)/);
   assert.ok(match, 'render function found');
   const all=[];
-  class Element { constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.className='';this.style={};this.classList={add:name=>{this.className=[this.className,name].filter(Boolean).join(' ')}};this._text='';all.push(this)} set textContent(v){this._text=String(v)} get textContent(){return this._text} append(...nodes){this.children.push(...nodes)} replaceChildren(...nodes){this.children=nodes} }
+  class Element { constructor(tag){this.tagName=tag;this.children=[];this.dataset={};this.className='';this.style={};this.classList={add:name=>{this.className=[this.className,name].filter(Boolean).join(' ')},remove:name=>{this.className=this.className.split(/\s+/).filter(x=>x!==name).join(' ')},contains:name=>this.className.split(/\s+/).includes(name)};this._text='';this.attrs={};this.listeners={};all.push(this)} setAttribute(k,v){this.attrs[k]=String(v)} addEventListener(k,fn){this.listeners[k]=fn} set textContent(v){this._text=String(v)} get textContent(){return this._text} append(...nodes){this.children.push(...nodes)} replaceChildren(...nodes){this.children=nodes} }
   const ids=new Map(['updated','groups','stats','breaking'].map(id=>[id,new Element('div')]));
   const context={document:{createElement:t=>new Element(t),getElementById:id=>ids.get(id),querySelector:()=>null},et:{format:()=> 'Dec 19, 2026, 10:00 AM'},short:()=> 'Dec 19, 9:00 AM'};
   return {render:vm.runInNewContext(`${match[0]};render`,context),ids,all};
@@ -23,6 +23,9 @@ function rowsOf(groups) {
 }
 const stages=(state='passed',word='Done')=>['asked','built','tests','checks','quentin','ready','merged','live'].map(code=>({code,status:state,word}));
 const htmlPromise=readFile(new URL('../index.html',import.meta.url),'utf8');
+
+
+test('fully green rows start collapsed and toggle accessibly',async()=>{const {render,ids}=setup(await htmlPromise);render({rows:[{card_alias:'green',stages:stages()}]});const row=rowsOf(ids.get('groups'))[0],toggle=row.children[0].children[2];assert.ok(row.className.includes('done'));assert.equal(row.attrs['aria-expanded'],'false');assert.equal(toggle.attrs['aria-expanded'],'false');assert.equal(toggle.children[1].textContent,'Show stages');toggle.listeners.click();assert.ok(row.className.includes('open'));assert.equal(toggle.attrs['aria-expanded'],'true');toggle.listeners.click();assert.ok(!row.className.includes('open'));assert.equal(toggle.attrs['aria-expanded'],'false')});
 
 test('renders eight ordered stage chips from the fixture',async()=>{const {render,ids}=setup(await htmlPromise);render({rows:[{card_alias:'abcdef123',entered_at:'x',stages:stages()}]});const row=rowsOf(ids.get('groups'))[0];assert.equal(row.children[1].children.length,8);assert.match(row.children[1].children[0].textContent,/Asked\nPassed/);assert.match(row.children[1].children[3].textContent,/GitHub checks\nPassed/);assert.match(row.children[2].textContent,/Finished: all stages passed/)});
 test('renders stopped and running summaries',async()=>{const {render,ids}=setup(await htmlPromise);render({rows:[{card_alias:'stop',stages:stages().map((s,i)=>i===2?{...s,status:'stopped',word:'Tests not detected'}:i>2?{...s,status:'pending'}:s)},{card_alias:'run',stages:stages().map((s,i)=>i===1?{...s,status:'running'}:i>1?{...s,status:'pending'}:s)}]});const rows=rowsOf(ids.get('groups'));assert.match(rows[0].children[2].textContent,/Now: Tests not detected/);assert.match(rows[1].children[2].textContent,/Now: Done/)});
