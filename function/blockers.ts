@@ -26,7 +26,12 @@ export function splitTokens(reason: unknown): string[] {
 
 export function classify(reason: unknown, run: any = null, stamped = false, paused: any = null): { reason_key: string; reason: string; detail?: string } {
   const answered = !!(run?.question?.answered || run?.override === "answered");
-  if (run?.state === "waiting_ben" && !answered) return { reason_key: "waiting_on_ben", reason: "Waiting on Ben: Caleb asked a question and has no answer yet" };
+  if (run?.state === "already_delivered" || [run?.stop_reason, run?.fault].some(value => String(value || "").startsWith("already_delivered"))) return { reason_key: "already_delivered", reason: "Already delivered: this work is already on the main code" };
+  if (run?.state === "waiting_ben" && String(run.stop_reason || "").startsWith("card_mismatch")) return { reason_key: "last_failed", reason: "Job description needs fixing" };
+  if (run?.state === "waiting_ben" && !answered) {
+    if (typeof run.question?.text === "string" && run.question.text.trim()) return { reason_key: "waiting_on_ben", reason: "Waiting on Ben: Caleb asked a question and has no answer yet" };
+    return { reason_key: "last_failed", reason: "Stopped, question not written yet" };
+  }
   if (/^already_(done|delivered)/.test(String(run?.stop_reason || run?.stop || "")) || run?.pr_state === "merged") return { reason_key: "already_delivered", reason: "Already delivered: this work is already on the main code" };
   if (stamped && !run) {
     if (paused?.state === "stopped") return { reason_key: "paused", reason: `Stamped GO Build, but Caleb is paused: ${paused.pause_reason || paused.pause_kind || "paused"}` };

@@ -30,7 +30,7 @@ test('fully green rows start collapsed and toggle accessibly',async()=>{const {r
 test('renders eight ordered stage chips from the fixture',async()=>{const {render,ids}=setup(await htmlPromise);render({rows:[{card_alias:'abcdef123',entered_at:'x',stages:stages()}]});const row=rowsOf(ids.get('groups'))[0];assert.equal(row.children[1].children.length,8);assert.match(row.children[1].children[0].textContent,/Asked\nPassed/);assert.match(row.children[1].children[3].textContent,/GitHub checks\nPassed/);assert.match(row.children[2].textContent,/Finished: all stages passed/)});
 test('renders stopped and running summaries',async()=>{const {render,ids}=setup(await htmlPromise);render({rows:[{card_alias:'stop',stages:stages().map((s,i)=>i===2?{...s,status:'stopped',word:'Tests not detected'}:i>2?{...s,status:'pending'}:s)},{card_alias:'run',stages:stages().map((s,i)=>i===1?{...s,status:'running'}:i>1?{...s,status:'pending'}:s)}]});const rows=rowsOf(ids.get('groups'));assert.match(rows[0].children[2].textContent,/Now: Tests not detected/);assert.match(rows[1].children[2].textContent,/Now: Done/)});
 test('shows pending and not required words when available',async()=>{const {render,ids}=setup(await htmlPromise);const codes=['asked','built','tests','checks','quentin','ready','merged','live'];render({rows:[{card_alias:'words',stages:codes.map((code,i)=>i===2?{code,status:'pending',word:'Tested an older commit'}:i===3?{code,status:'pending',word:'—'}:i===4?{code,status:'na',word:'No GitHub checks'}:i===5?{code,status:'na',word:'—'}:i===1?{code,status:'passed'}:{code,status:'pending',word:'No record'})}]});const chips=rowsOf(ids.get('groups'))[0].children[1].children;assert.equal(chips[0].textContent,'Asked\nNo record');assert.equal(chips[2].textContent,'My tests\nTested an older commit');assert.equal(chips[3].textContent,'GitHub checks\n–');assert.equal(chips[4].textContent,'Quentin\nNo GitHub checks');assert.equal(chips[5].textContent,'Ready\nNot required')});
-test('passed verification words stay green and visible',async()=>{const {render,ids}=setup(await htmlPromise);const words=['Already broken before this build','Already delivered','Done by hand'];render({rows:words.map((word,i)=>({card_alias:'verified'+i,stages:['asked','built','tests','checks','quentin','ready','merged','live'].map((code,j)=>({code,status:j===1?'passed':'na',word:j===1?word:'—'}))}))});const rows=rowsOf(ids.get('groups'));for(let i=0;i<words.length;i++){assert.equal(rows[i].children[1].children[1].textContent,'Built\n'+words[i]);assert.match(rows[i].children[1].children[1].className,/g/)}assert.equal(rows[1].children[2].textContent,'Now: Already delivered: nothing was left to build')});
+test('passed verification words stay green and visible',async()=>{const {render,ids}=setup(await htmlPromise);const words=['Already broken before this build','Already delivered','Done by hand'];render({rows:words.map((word,i)=>({card_alias:'verified'+i,stages:['asked','built','tests','checks','quentin','ready','merged','live'].map((code,j)=>({code,status:j===1?'passed':'na',word:j===1?word:'—'}))}))});const rows=rowsOf(ids.get('groups'));for(let i=0;i<words.length;i++){const verified=rows.find(row=>row.dataset.id==='verified'+i);assert.equal(verified.children[1].children[1].textContent,'Built\n'+words[i]);assert.match(verified.children[1].children[1].className,/g/)}assert.equal(rows.find(row=>row.dataset.id==='verified1').children[2].textContent,'Now: Already delivered: nothing was left to build')});
 test('renders already delivered as required stages',async()=>{const {render,ids}=setup(await htmlPromise);render({rows:[{card_alias:'done',stages:['asked','built','tests','checks','quentin','ready','merged','live'].map((code,i)=>({code,status:i?'na':'passed',word:i?'Already delivered':'Asked'}))}]});assert.equal(rowsOf(ids.get('groups'))[0].children[1].children[7].textContent,'Live\nAlready delivered')});
 test('ignores unknown status and preserves safe text-only rendering',async()=>{const html=await htmlPromise,{render,ids}=setup(html);render({rows:[{card_alias:'abc',stages:[{code:'tests',status:'alien',word:'x'}]}]});assert.equal(rowsOf(ids.get('groups')).length,0);assert.doesNotMatch(html,/\.innerHTML\b/);assert.doesNotMatch(html,/Disposition/i)});
 test('hides rows without a passed, running, or stopped stage',async()=>{const {render,ids}=setup(await htmlPromise);render({rows:[{card_alias:'old',stage_code:'built',state_code:'branch_ready'}]});assert.equal(rowsOf(ids.get('groups')).length,0);assert.equal(ids.get('groups').children[1].textContent,'1 waiting, not picked up yet')});
@@ -118,4 +118,65 @@ test('strict chain SQL serializes one waiting stage and keeps stopped tails pend
   assert.match(sql, /'Waiting to go live'/);
   assert.match(sql, /REVOKE ALL ON FUNCTION public\.caleb_board_public\(text\) FROM PUBLIC, anon, authenticated/);
   assert.match(sql, /GRANT EXECUTE ON FUNCTION public\.caleb_board_public\(text\) TO service_role/);
+});
+
+const allText=node=>[node.textContent,...node.children.map(allText)].join(' ');
+test('already delivered rows turn every stage green and show unique PRs',async()=>{
+  const {render,ids}=setup(await htmlPromise);
+  render({rows:[
+    {card_alias:'state',state_code:'already_delivered',stop_reason:'earlier #543 #547 #543 #549 #554'},
+    {card_alias:'stop',stop_reason:'already_delivered #11'},
+    {card_alias:'fault',fault:'already_delivered'},
+    {card_alias:'sql',reason_code:'already_delivered',delivered_prs:['42','43']}
+  ]});
+  const groups=ids.get('groups'),rows=rowsOf(groups);
+  assert.equal(groups.children[0].textContent,'4 of 4 builds fully green');
+  for(const row of rows){
+    assert.equal(row.attrs['aria-expanded'],'false');
+    assert.equal(row.children[1].children.length,8);
+    for(const chip of row.children[1].children){
+      assert.equal(chip.className,'stage-chip g');
+      assert.match(chip.textContent,/Already delivered$/);
+    }
+    assert.equal(row.children[2].textContent,'Now: Already delivered: nothing was left to build');
+    assert.match(allText(row),/Already delivered by earlier pull requests/);
+  }
+  assert.match(allText(rows[0]),/#543, #547, #549, #554/);
+  assert.match(allText(rows[3]),/#42, #43/);
+});
+test('waiting rows distinguish mismatch, real question and missing question',async()=>{
+  const {render,ids}=setup(await htmlPromise);
+  const chain=stages().map((s,i)=>i===4?{...s,status:'stopped',word:'Waiting for you'}:i>4?{...s,status:'pending',word:'Waiting to merge'}:s);
+  const question='Which repository? '+ 'x'.repeat(200);
+  render({rows:[
+    {card_alias:'mismatch',state_code:'waiting_ben',reason_code:'card_mismatch',question:{text:question},stages:chain},
+    {card_alias:'question',state_code:'waiting_ben',question:{text:question},stages:chain},
+    {card_alias:'missing',state_code:'waiting_ben',question:{text:'   '},stages:chain}
+  ]});
+  const [m,q,n]=rowsOf(ids.get('groups'));
+  assert.doesNotMatch(allText(m),/Waiting/);
+  assert.equal(m.children[1].children[1].textContent,'Built\nNot built');
+  assert.equal(m.children[1].children[1].className,'stage-chip x');
+  assert.equal(m.children[1].children[4].textContent,'Quentin\nJob description needs fixing');
+  assert.equal(m.children[1].children[4].className,'stage-chip r');
+  assert.equal(m.children[1].children[5].textContent,'Ready\nNot ready');
+  assert.equal(m.children[1].children[5].className,'stage-chip x');
+  assert.equal(m.children[2].textContent,'Now: Stopped: the job points at the wrong place. Being fixed, nothing needed from you');
+  assert.equal(q.children[2].textContent,'Now: Waiting on your answer: '+question.slice(0,160));
+  assert.equal(q.children[1].children[5].className,'stage-chip r');
+  assert.match(allText(n),/Stopped, question not written yet/);
+  assert.equal(n.children[1].children[5].className,'stage-chip x');
+  assert.equal(n.children[2].textContent,'Now: Stopped and needs a clear question. Being fixed');
+});
+test('holding the line marks only the oldest picked up unfinished build',async()=>{
+  const {render,ids}=setup(await htmlPromise);
+  render({rows:[
+    {card_alias:'queued',entered_at:'2026-12-01',stages:stages('pending')},
+    {card_alias:'green',entered_at:'2026-12-02',stages:stages()},
+    {card_alias:'delivered',entered_at:'2026-12-03',state_code:'already_delivered'},
+    {card_alias:'new',entered_at:'2026-12-05',stages:stages('running')},
+    {card_alias:'old',entered_at:'2026-12-04',stages:stages('stopped')}
+  ]});
+  const tagged=rowsOf(ids.get('groups')).filter(row=>allText(row).includes('Holding the line: nothing new starts until this is finished'));
+  assert.deepEqual(tagged.map(row=>row.dataset.id),['old']);
 });
