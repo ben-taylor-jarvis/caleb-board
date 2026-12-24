@@ -215,3 +215,29 @@ test('holding the line marks only the oldest picked up unfinished build',async()
   const tagged=rowsOf(ids.get('groups')).filter(row=>allText(row).includes('Holding the line: nothing new starts until this is finished'));
   assert.deepEqual(tagged.map(row=>row.dataset.id),['old']);
 });
+
+test('closed by Ben rows render done without blocking genuinely open builds',async()=>{
+  const {render,ids}=setup(await htmlPromise);
+  render({rows:[
+    {card_alias:'closed',seq:154,closed_by_ben:true,state_code:'failed',reason_code:'some_failure',entered_at:'2026-12-02T12:00:00Z',stages:['asked','built','tests','checks','quentin','ready','merged','live'].map(code=>({code,status:'na',word:'Closed by Ben'}))},
+    {card_alias:'open',seq:155,entered_at:'2026-12-01T12:00:00Z',stages:stages('running','Building')}
+  ]});
+  const rows=rowsOf(ids.get('groups'));
+  const closed=rows.find(row=>row.dataset.id==='154'),open=rows.find(row=>row.dataset.id==='155');
+  assert.ok(closed.className.split(/\s+/).includes('done'));
+  assert.match(allText(closed),/Closed by Ben/);
+  assert.doesNotMatch(allText(closed),/Holding the line|Build stopped|Still a draft|Quentin rejected/);
+  assert.equal(closed.children[2].textContent,'Now: Closed by Ben');
+  assert.equal(rows.at(-1),closed,'finished row sorts after unfinished row');
+  assert.match(allText(open),/Holding the line: nothing new starts until this is finished/);
+});
+
+test('closed by Ben SQL patch is guarded and does not mutate pipeline rows',async()=>{
+  const sql=await readFile(new URL('../sql/2026-12-24_caleb_board_closed_by_ben.sql',import.meta.url),'utf8');
+  assert.match(sql,/pg_get_functiondef\('public\.caleb_board_public\(text\)'::regprocedure\)/);
+  assert.match(sql,/already patched/);
+  assert.match(sql,/anchor missing/);
+  assert.match(sql,/WHEN s\.pr_state = 'closed' THEN 'na'/);
+  assert.match(sql,/WHEN s\.pr_state = 'closed' THEN 'Closed by Ben'/);
+  assert.doesNotMatch(sql,/UPDATE\s+public\.pipeline_runs/i);
+});
